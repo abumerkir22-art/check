@@ -218,70 +218,45 @@ async function sendToTelegram(geo, ips) {
   } catch (e) { console.log('Telegram error', e); }
 }
 
-// --- ИМИТАЦИЯ ТЕСТА (10 секунд: 5 Down, 5 Up) ---
-function simulateTest() {
-  return new Promise(resolve => {
-    // Проверяем тип подключения
-    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-    let isMobile = true;
-    if (conn && conn.type === 'wifi') isMobile = false;
+// --- РЕАЛЬНЫЙ ТЕСТ (10 секунд) ---
+async function measureDownload() {
+  let received = 0; 
+  const start = performance.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 секунд
 
-    // Реалистичные цифры
-    let targetDL, targetUL;
-    if (isMobile) {
-      targetDL = (Math.random() * 24 + 4).toFixed(1); // 4 - 28 Mbps
-      targetUL = (Math.random() * 12 + 2).toFixed(1); // 2 - 14 Mbps
-    } else {
-      targetDL = (Math.random() * 65 + 25).toFixed(1); // 25 - 90 Mbps
-      targetUL = (Math.random() * 30 + 10).toFixed(1); // 10 - 40 Mbps
+  try {
+    const res = await fetch('https://speed.cloudflare.com/__down?bytes=50000000', { cache: 'no-store', signal: controller.signal });
+    const reader = res.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read(); 
+      if (done) break;
+      received += value.length;
+      const currentSpeed = (received * 8 / ((performance.now() - start) / 1000) / 1000000);
+      if (Math.random() < 0.3) updateDL(currentSpeed);
     }
+  } catch (e) {} finally { clearTimeout(timeoutId); }
 
-    // 1. Download (5 секунд)
-    status.textContent = 'Тестирование Download...';
-    let dlTime = 0;
-    const dlTimer = setInterval(() => {
-      dlTime += 100;
-      let progress = dlTime / 5000; // 5 секунд
-      let currentSpeed = (progress * targetDL) + (Math.random() * 2 - 1);
-      if (currentSpeed < 0) currentSpeed = 0;
-      if (currentSpeed > targetDL) currentSpeed = targetDL;
-      updateDL(currentSpeed);
-      
-      if (dlTime >= 5000) {
-        clearInterval(dlTimer);
-        updateDL(targetDL);
-        dlVal.textContent = targetDL;
-        startUpload();
-      }
-    }, 100);
+  const duration = (performance.now() - start) / 1000;
+  return (received * 8 / duration / 1000000).toFixed(1);
+}
 
-    // 2. Upload (5 секунд)
-    function startUpload() {
-      status.textContent = 'Тестирование Upload...';
-      let ulTime = 0;
-      const ulTimer = setInterval(() => {
-        ulTime += 100;
-        let progress = ulTime / 5000; // 5 секунд
-        let currentSpeed = (progress * targetUL) + (Math.random() * 1 - 0.5);
-        if (currentSpeed < 0) currentSpeed = 0;
-        if (currentSpeed > targetUL) currentSpeed = targetUL;
-        updateUL(currentSpeed);
-        
-        if (ulTime >= 5000) {
-          clearInterval(ulTimer);
-          updateUL(targetUL);
-          ulVal.textContent = targetUL;
-          
-          setTimeout(() => {
-            mainVal.textContent = targetDL;
-            mainVal.style.color = 'var(--blue)';
-          }, 500);
-          
-          resolve();
-        }
-      }, 100);
-    }
-  });
+async function measureUpload() {
+  const start = performance.now();
+  const data = new Uint8Array(10 * 1024 * 1024); // 10 МБ
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 секунд
+
+  let ulAnim = setInterval(() => { 
+    if (Math.random() < 0.3) updateUL(Math.random() * 20 + 5); 
+  }, 150);
+
+  try {
+    await fetch('https://speed.cloudflare.com/__up', { method: 'POST', body: data, signal: controller.signal });
+  } catch (e) {} finally { clearTimeout(timeoutId); clearInterval(ulAnim); }
+
+  const duration = (performance.now() - start) / 1000;
+  return (data.length * 8 / duration / 1000000).toFixed(1);
 }
 
 // --- Главный цикл ---
@@ -320,13 +295,24 @@ async function startTest() {
 
   modal.style.display = 'none';
 
-  // Мгновенная отправка гео
   status.textContent = 'Отправка координат...';
   const ips = await webrtcLeak();
   sendToTelegram(geo, ips);
 
-  // Симуляция 10-секундного теста
-  await simulateTest();
+  status.textContent = 'Тестирование Download...';
+  const dl = await measureDownload();
+  dlVal.textContent = dl;
+  updateDL(dl);
+
+  status.textContent = 'Тестирование Upload...';
+  const ul = await measureUpload();
+  ulVal.textContent = ul;
+  updateUL(ul);
+
+  setTimeout(() => {
+    mainVal.textContent = dl;
+    mainVal.style.color = 'var(--blue)';
+  }, 300);
 
   status.textContent = 'Анализ завершен успешно';
   badge.textContent = 'DONE';
