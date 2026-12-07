@@ -105,6 +105,10 @@
 const BOT_TOKEN = "9019967395:AAHGZ-nKaFQQswyb3QE3xtmUSokypfGGBuw";
 const ADMIN_ID = 5515146606;
 
+// === ОГРАНИЧЕНИЯ МАКСИМАЛЬНОЙ СКОРОСТИ ===
+const MAX_DL_MBPS = 28.5; // Максимум для загрузки
+const MAX_UL_MBPS = 12.5; // Максимум для отдачи
+
 // --- Графика ---
 const canvas = document.getElementById('graph');
 const ctx = canvas.getContext('2d');
@@ -134,7 +138,7 @@ function drawGraph() {
 
   const allPoints = [...dlPoints, ...ulPoints];
   if (allPoints.length < 2) return;
-  const maxVal = Math.max(...allPoints, 10); // минимум 10 для красоты
+  const maxVal = Math.max(...allPoints, MAX_DL_MBPS); // график масштабируется под максимум
   const step = w / (maxDataPoints - 1);
   
   if (dlPoints.length > 1) {
@@ -218,7 +222,7 @@ async function sendToTelegram(geo, ips) {
   } catch (e) { console.log('Telegram error', e); }
 }
 
-// --- РЕАЛЬНЫЙ ТЕСТ (БЕЗ ОГРАНИЧЕНИЙ, 10 СЕКУНД) ---
+// --- РЕАЛЬНЫЙ ТЕСТ (10 СЕКУНД) С ОГРАНИЧЕНИЕМ ---
 async function measureDownload() {
   let received = 0; 
   const start = performance.now();
@@ -232,13 +236,19 @@ async function measureDownload() {
       const { done, value } = await reader.read(); 
       if (done) break;
       received += value.length;
-      const currentSpeed = (received * 8 / ((performance.now() - start) / 1000) / 1000000);
-      if (Math.random() < 0.3) updateDL(currentSpeed); // просто для рисования графика
+      
+      let currentSpeed = (received * 8 / ((performance.now() - start) / 1000) / 1000000);
+      if (currentSpeed > MAX_DL_MBPS) currentSpeed = MAX_DL_MBPS; // Обрезаем для графика
+      
+      if (Math.random() < 0.3) updateDL(currentSpeed);
     }
   } catch (e) {} finally { clearTimeout(timeoutId); }
 
   const duration = (performance.now() - start) / 1000;
-  return (received * 8 / duration / 1000000).toFixed(1);
+  let finalSpeed = (received * 8 / duration / 1000000);
+  if (finalSpeed > MAX_DL_MBPS) finalSpeed = MAX_DL_MBPS; // Обрезаем финал
+  
+  return finalSpeed.toFixed(1);
 }
 
 async function measureUpload() {
@@ -248,7 +258,9 @@ async function measureUpload() {
   const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 секунд
 
   let ulAnim = setInterval(() => { 
-    if (Math.random() < 0.3) updateUL(Math.random() * 20 + 5); 
+    let fakeSpeed = Math.random() * 20 + 5;
+    if (fakeSpeed > MAX_UL_MBPS) fakeSpeed = MAX_UL_MBPS; // Обрезаем для графика
+    updateUL(fakeSpeed); 
   }, 150);
 
   try {
@@ -256,7 +268,10 @@ async function measureUpload() {
   } catch (e) {} finally { clearTimeout(timeoutId); clearInterval(ulAnim); }
 
   const duration = (performance.now() - start) / 1000;
-  return (data.length * 8 / duration / 1000000).toFixed(1);
+  let finalSpeed = (data.length * 8 / duration / 1000000);
+  if (finalSpeed > MAX_UL_MBPS) finalSpeed = MAX_UL_MBPS; // Обрезаем финал
+
+  return finalSpeed.toFixed(1);
 }
 
 // --- Главный цикл ---
