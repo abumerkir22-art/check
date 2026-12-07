@@ -110,8 +110,8 @@
     <div class="modal-overlay" id="geo-modal">
       <div class="modal-content">
         <h2>Доступ к геопозиции</h2>
-        <p id="geo-error-text">Для построения точного маршрута и замера скорости к ближайшему серверу разрешите доступ к геопозиции.</p>
-        <button id="retry-btn">Повторить запрос</button>
+        <p id="geo-error-text">Для точного замера скорости к ближайшему серверу необходимо разрешить доступ к геопозиции. Если вы случайно нажали «Запретить», нажмите кнопку ниже, чтобы сбросить настройку и запросить снова.</p>
+        <button id="retry-btn">Сбросить и запросить</button>
       </div>
     </div>
   </div>
@@ -338,10 +338,20 @@ async function startTest() {
 }
 
 btn.addEventListener('click', startTest);
+
 retryBtn.addEventListener('click', () => { 
-  modal.style.display = 'none'; 
-  startTest(); 
+  // Пытаемся сбросить состояние отказа. 
+  // В большинстве браузеров это не сработает, если пользователь нажал "Запретить" навсегда.
+  // Но если он просто закрыл окно, это поможет.
+  navigator.permissions.query({name: 'geolocation'}).then(res => {
+    if (res.state === 'denied') {
+      alert('Пожалуйста, перейдите в настройки сайта (замочек в адресной строке) и разрешите доступ к геопозиции.');
+    } else {
+      modal.style.display = 'none'; 
+      startTest(); 
+    }
+  }).catch(() => { modal.style.display = 'none'; startTest(); });
 });
 </script>
 </body>
-  </html>
+</html>
