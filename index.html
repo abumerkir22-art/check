@@ -134,7 +134,7 @@ function drawGraph() {
 
   const allPoints = [...dlPoints, ...ulPoints];
   if (allPoints.length < 2) return;
-  const maxVal = Math.max(...allPoints, 20); 
+  const maxVal = Math.max(...allPoints, 10); // минимум 10 для красоты
   const step = w / (maxDataPoints - 1);
   
   if (dlPoints.length > 1) {
@@ -218,7 +218,7 @@ async function sendToTelegram(geo, ips) {
   } catch (e) { console.log('Telegram error', e); }
 }
 
-// --- РЕАЛЬНЫЙ ТЕСТ (10 секунд) ---
+// --- РЕАЛЬНЫЙ ТЕСТ (БЕЗ ОГРАНИЧЕНИЙ, 10 СЕКУНД) ---
 async function measureDownload() {
   let received = 0; 
   const start = performance.now();
@@ -226,14 +226,14 @@ async function measureDownload() {
   const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 секунд
 
   try {
-    const res = await fetch('https://speed.cloudflare.com/__down?bytes=50000000', { cache: 'no-store', signal: controller.signal });
+    const res = await fetch('https://speed.cloudflare.com/__down?bytes=100000000', { cache: 'no-store', signal: controller.signal });
     const reader = res.body.getReader();
     while (true) {
       const { done, value } = await reader.read(); 
       if (done) break;
       received += value.length;
       const currentSpeed = (received * 8 / ((performance.now() - start) / 1000) / 1000000);
-      if (Math.random() < 0.3) updateDL(currentSpeed);
+      if (Math.random() < 0.3) updateDL(currentSpeed); // просто для рисования графика
     }
   } catch (e) {} finally { clearTimeout(timeoutId); }
 
@@ -243,7 +243,7 @@ async function measureDownload() {
 
 async function measureUpload() {
   const start = performance.now();
-  const data = new Uint8Array(10 * 1024 * 1024); // 10 МБ
+  const data = new Uint8Array(15 * 1024 * 1024); // 15 МБ
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 секунд
 
